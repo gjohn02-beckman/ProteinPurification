@@ -1,0 +1,12 @@
+﻿bin/
+obj/
+*.db
+*.sqlite
+appsettings.json
+PDFDocuments/
+uploads/
+uniprot_sprot.fasta
+.vscode/
+.vs/
+*.user
+node_modules/

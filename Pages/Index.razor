@@ -1,0 +1,271 @@
+﻿@page "/"
+@using ProteinPurificationRAG.Models
+@using ProteinPurificationRAG.Services
+@using ProteinPurificationRAG.Data
+@inject IConfiguration Configuration
+@inject RAGService RagService
+@inject ProteinDbContext DbContext
+
+<PageTitle>Protein Purification Expert AI</PageTitle>
+
+<div class="chat-container">
+    <div class="chat-header">
+        <h1><i class="bi bi-person-fill-gear"></i> Protein Purification Expert</h1>
+        <p class="subtitle">RAG-powered AI Assistant for Protein Purification Questions</p>
+        @if (!isInitialized)
+        {
+            <div class="alert alert-warning">
+                <strong>⚠️ Initializing...</strong> Loading PDF documents from PDFDocuments folder...
+            </div>
+        }
+        else if (documentCount == 0)
+        {
+            <div class="alert alert-info">
+                <strong>ℹ️ No PDFs found.</strong> Please add your protein purification PDFs to the PDFDocuments folder.
+            </div>
+        }
+        else
+        {
+            <div class="alert alert-success">
+                <strong>✅ Ready!</strong> Loaded @documentCount PDF document(s) with @chunkCount chunks. Database: @(databaseReady ? "✅ Connected" : "❌ Not connected")
+            </div>
+        }
+    </div>
+
+    <div class="chat-messages" @ref="chatMessagesRef">
+        @foreach (var message in chatMessages)
+        {
+            <div class="message @(message.Role == "user" ? "user-message" : "assistant-message")">
+                <div class="message-avatar">
+                    @if (message.Role == "user")
+                    {
+                        <i class="bi bi-person-circle"></i>
+                    }
+                    else
+                    {
+                        <i class="bi bi-robot"></i>
+                    }
+                </div>
+                <div class="message-content">
+                    <div class="message-role">@(message.Role == "user" ? "You" : "AI Expert")</div>
+                    <div class="message-text">@((MarkupString)FormatMessage(message.Content))</div>
+                    <div class="message-time">@message.Timestamp.ToString("HH:mm")</div>
+                </div>
+            </div>
+        }
+        
+        @if (isLoading)
+        {
+            <div class="message assistant-message">
+                <div class="message-avatar">
+                    <i class="bi bi-robot"></i>
+                </div>
+                <div class="message-content">
+                    <div class="message-role">AI Expert</div>
+                    <div class="typing-indicator">
+                        <span></span>
+                        <span></span>
+                        <span></span>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="chat-input-container">
+        <div class="input-wrapper">
+            <textarea 
+                @bind="userInput" 
+                @bind:event="oninput"
+                @onkeydown="HandleKeyDown"
+                placeholder="Ask about protein purification techniques, or mention a protein ID like sp|P12345|PROT_HUMAN..."
+                class="chat-input"
+                rows="1"
+                disabled="@(!isInitialized || isLoading)"></textarea>
+            <button 
+                class="send-button" 
+                @onclick="SendMessage"
+                disabled="@(string.IsNullOrWhiteSpace(userInput) || !isInitialized || isLoading)">
+                <i class="bi bi-send-fill"></i>
+            </button>
+        </div>
+        <div class="example-questions">
+            <small>Example questions:</small>
+            <button class="example-btn" @onclick='() => SetQuestion("What are the main types of chromatography used in protein purification?")'>Chromatography types</button>
+            <button class="example-btn" @onclick='() => SetQuestion("How do I troubleshoot low protein yield?")'>Troubleshooting yield</button>
+            <button class="example-btn" @onclick='() => SetQuestion("Find protein sp|Q6GZX4|001R_FRG3G and recommend purification strategy")'>Database lookup</button>
+        </div>
+    </div>
+</div>
+
+@code {
+    private PDFLoaderService? pdfLoader;
+    private DocumentChunkingService? chunkingService;
+    
+    private List<ChatMessage> chatMessages = new();
+    private string userInput = "";
+    private bool isLoading = false;
+    private bool isInitialized = false;
+    private bool databaseReady = false;
+    private int documentCount = 0;
+    private int chunkCount = 0;
+    private ElementReference chatMessagesRef;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await InitializeServices();
+    }
+
+    private Task InitializeServices()
+    {
+        try
+        {
+            // Initialize PDF loading services
+            pdfLoader = new PDFLoaderService();
+            chunkingService = new DocumentChunkingService();
+
+            // Set database context in RAG service
+            try
+            {
+                RagService.SetDbContext(DbContext);
+                databaseReady = true;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Warning: Could not connect database to RAG service: {ex.Message}");
+                databaseReady = false;
+            }
+
+            // Load PDFs from the PDFDocuments folder
+            var pdfDirectory = Path.Combine(Directory.GetCurrentDirectory(), "PDFDocuments");
+            var documents = pdfLoader.LoadPDFsFromDirectory(pdfDirectory);
+            documentCount = documents.Count;
+
+            // Get source file names
+            var sourceFiles = Directory.Exists(pdfDirectory) 
+                ? Directory.GetFiles(pdfDirectory, "*.pdf").Select(Path.GetFileName).ToList()!
+                : new List<string>();
+
+            // Chunk documents and load into RAG service
+            if (documents.Count > 0)
+            {
+                var chunks = chunkingService.ChunkDocuments(documents, sourceFiles);
+                chunkCount = chunks.Count;
+                RagService.LoadDocumentChunks(chunks);
+            }
+
+            isInitialized = true;
+
+            // Add welcome message
+            var dbInfo = databaseReady ? "and I have access to your protein database" : "but database connection failed";
+            chatMessages.Add(new ChatMessage
+            {
+                Role = "assistant",
+                Content = @"👋 Hello! I'm your Protein Purification Expert AI assistant.
+
+I'm here to help you with:
+- **Chromatography techniques** (Ion exchange, SEC, Affinity, HIC)
+- **Protein isolation and purification methods**
+- **Buffer optimization and pH considerations**
+- **Column selection and operation**
+- **Troubleshooting purification issues**
+- **Scale-up strategies**
+- **Database protein lookups** - Mention a protein ID (e.g., sp|Q6GZX4|001R_FRG3G)
+
+" + (documentCount > 0 
+    ? $"✅ I've analyzed **{documentCount} document(s)** from your PDFDocuments folder with **{chunkCount} indexed sections** {dbInfo}. Ask me anything!"
+    : "⚠️ No documents loaded yet. Add PDFs to the PDFDocuments folder for context-aware answers, or ask me general questions about protein purification!"),
+                Timestamp = DateTime.Now
+            });
+        }
+        catch (Exception ex)
+        {
+            chatMessages.Add(new ChatMessage
+            {
+                Role = "assistant",
+                Content = $"❌ Error initializing system: {ex.Message}",
+                Timestamp = DateTime.Now
+            });
+        }
+        
+        return Task.CompletedTask;
+    }
+
+    private async Task SendMessage()
+    {
+        if (string.IsNullOrWhiteSpace(userInput) || isLoading)
+            return;
+
+        var question = userInput.Trim();
+        userInput = "";
+
+        // Add user message
+        chatMessages.Add(new ChatMessage
+        {
+            Role = "user",
+            Content = question,
+            Timestamp = DateTime.Now
+        });
+
+        isLoading = true;
+        StateHasChanged();
+
+        try
+        {
+            // Get AI response using injected RAGService (now with database context)
+            var response = await RagService.AskQuestion(question);
+
+            // Add assistant message
+            chatMessages.Add(new ChatMessage
+            {
+                Role = "assistant",
+                Content = response,
+                Timestamp = DateTime.Now
+            });
+        }
+        catch (Exception ex)
+        {
+            chatMessages.Add(new ChatMessage
+            {
+                Role = "assistant",
+                Content = $"❌ Error: {ex.Message}\n\nPlease check your Azure OpenAI configuration in appsettings.json.",
+                Timestamp = DateTime.Now
+            });
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+        }
+    }
+
+    private void SetQuestion(string question)
+    {
+        userInput = question;
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey)
+        {
+            await SendMessage();
+        }
+    }
+
+    private string FormatMessage(string content)
+    {
+        // Simple markdown-like formatting
+        content = System.Web.HttpUtility.HtmlEncode(content);
+        
+        // Bold text
+        content = System.Text.RegularExpressions.Regex.Replace(
+            content, 
+            @"\*\*(.+?)\*\*", 
+            "<strong>$1</strong>");
+        
+        // Line breaks
+        content = content.Replace("\n", "<br/>");
+        
+        return content;
+    }
+}

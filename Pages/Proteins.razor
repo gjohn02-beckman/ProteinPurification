@@ -1,0 +1,262 @@
+@page "/proteins"
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.EntityFrameworkCore
+@using ProteinPurificationRAG.Models
+@using ProteinPurificationRAG.Services
+@using ProteinPurificationRAG.Data
+@inject ProteinImportService ImportService
+@inject ProteinDbContext DbContext
+@inject RAGService RagService
+
+<PageTitle>Protein Database</PageTitle>
+
+<div class="container mt-4">
+    <div class="row mb-4">
+        <div class="col-12">
+            <h1>🧬 Protein Database Management</h1>
+            <p class="text-muted">Upload FASTA files and manage your protein sequences</p>
+        </div>
+    </div>
+
+    <div class="row mb-4">
+        <div class="col-md-6">
+            <div class="card">
+                <div class="card-header bg-primary text-white">
+                    <h5>📤 Upload FASTA File</h5>
+                </div>
+                <div class="card-body">
+                    <div class="mb-3">
+                        <label for="fastaFile" class="form-label">Select FASTA File:</label>
+                        <InputFile id="fastaFile" OnChange="HandleFileUpload" accept=".fasta,.fa,.faa,.seq,.txt"
+                            disabled="@isUploading" />
+
+                    </div>
+                    @if (!string.IsNullOrEmpty(uploadMessage))
+                    {
+                        <div class="alert @uploadAlertClass mt-3">
+                            @uploadMessage
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-6">
+            <div class="card">
+                <div class="card-header bg-success text-white">
+                    <h5>📊 Database Statistics</h5>
+                </div>
+                <div class="card-body">
+                    <p><strong>Total Proteins:</strong> @proteinCount</p>
+                    <p><strong>Database Size:</strong> @databaseSize</p>
+                    <button class="btn btn-sm btn-info" @onclick="RefreshStats">Refresh Stats</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header bg-info text-white">
+                    <h5>🔍 Search Proteins</h5>
+                </div>
+                <div class="card-body">
+                    <div class="input-group mb-3">
+                        <input type="text" class="form-control" placeholder="Search by Protein ID or Description..."
+                            @bind="searchQuery" />
+                        <button class="btn btn-info" @onclick="SearchProteins">Search</button>
+                    </div>
+
+                    @if (searchResults.Count > 0)
+                    {
+                        <div class="table-responsive">
+                            <table class="table table-striped table-hover">
+                                <thead class="table-dark">
+                                    <tr>
+                                        <th>Protein ID</th>
+                                        <th>MW (Da)</th>
+                                        <th>pI</th>
+                                        <th>Hydrophobicity</th>
+                                        <th>Recommended Method</th>
+                                        <th>Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var protein in searchResults)
+                                    {
+                                        <tr>
+                                            <td><strong>@protein.ProteinId</strong></td>
+                                            <td>@protein.MolecularWeight?.ToString("F0")</td>
+                                            <td>@protein.IsoelectricPoint?.ToString("F1")</td>
+                                            <td>@protein.Hydrophobicity?.ToString("F2")</td>
+                                            <td>@protein.RecommendedChromatography</td>
+                                            <td>
+                                                <button class="btn btn-sm btn-primary"
+                                                    @onclick="() => ViewDetails(protein)">Details</button>
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                    else if (hasSearched)
+                    {
+                        <div class="alert alert-info">No proteins found. Try a different search term.</div>
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (selectedProtein != null)
+    {
+        <div class="row mt-4">
+            <div class="col-12">
+                <div class="card border-success">
+                    <div class="card-header bg-success text-white">
+                        <h5>🔬 Protein Details: @selectedProtein.ProteinId</h5>
+                    </div>
+                    <div class="card-body">
+                        <p><strong>Description:</strong> @selectedProtein.Description</p>
+                        <p><strong>Sequence Length:</strong> @selectedProtein.SequenceLength bp</p>
+                        <p><strong>Molecular Weight:</strong> @selectedProtein.MolecularWeight?.ToString("F0") Da</p>
+                        <p><strong>Isoelectric Point (pI):</strong> @selectedProtein.IsoelectricPoint?.ToString("F1")</p>
+                        <p><strong>Hydrophobicity:</strong> @selectedProtein.Hydrophobicity?.ToString("F2")</p>
+                        <p><strong>Optimal pH Range:</strong> @selectedProtein.OptimalPHRange</p>
+                        <p><strong>Recommended Purification Method:</strong></p>
+                        <div class="alert alert-info">
+                            @selectedProtein.RecommendedChromatography
+                        </div>
+                        <p><strong>Sequence Preview:</strong></p>
+                        <div
+                            style="background: #f5f5f5; padding: 10px; border-radius: 5px; overflow-x: auto; font-family: monospace; font-size: 12px;">
+                            @selectedProtein.Sequence.Substring(0, Math.Min(200,
+                            selectedProtein.Sequence.Length))@(selectedProtein.Sequence.Length > 200 ? "..." : "")
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+        }
+</div>
+
+@code {
+    private string uploadMessage = string.Empty;
+    private string uploadAlertClass = string.Empty;
+    private bool isUploading = false;
+    private int proteinCount = 0;
+    private string databaseSize = "0 KB";
+    private string searchQuery = string.Empty;
+    private List<ProteinSequence> searchResults = new();
+    private bool hasSearched = false;
+    private ProteinSequence? selectedProtein = null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshStats();
+    }
+
+    private async Task RefreshStats()
+    {
+        try
+        {
+            proteinCount = await DbContext.Proteins.CountAsync();
+
+            var dbPath = Path.Combine(Directory.GetCurrentDirectory(), "proteins.db");
+            if (File.Exists(dbPath))
+            {
+                var fileInfo = new FileInfo(dbPath);
+                databaseSize = (fileInfo.Length / 1024).ToString("F0") + " KB";
+            }
+        }
+        catch (Exception ex)
+        {
+            uploadMessage = $"Error refreshing stats: {ex.Message}";
+            uploadAlertClass = "alert-danger";
+        }
+    }
+
+    private async Task HandleFileUpload(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            isUploading = true;
+            uploadMessage = string.Empty;
+
+            var file = e.File;
+            const long maxFileSize = 500 * 1024 * 1024; // 500 MB
+
+            // Validate file extension
+            var validExtensions = new List<string> { ".fasta", ".fa", ".faa", ".seq", ".txt" };
+            var fileName = file.Name.ToLower();
+            var isValidFile = validExtensions.Any(ext => fileName.Contains(ext));
+
+            if (!isValidFile)
+            {
+                uploadMessage = $"❌ Invalid file type. File must contain: {string.Join(", ", validExtensions)}";
+                uploadAlertClass = "alert-danger";
+                return;
+            }
+
+            // Read file content using StreamReader directly
+            using var stream = file.OpenReadStream(maxAllowedSize: maxFileSize);
+            using var reader = new StreamReader(stream);
+            var content = await reader.ReadToEndAsync();
+
+            // Save to temporary location
+            var uploadsDir = Path.Combine(Directory.GetCurrentDirectory(), "uploads");
+            Directory.CreateDirectory(uploadsDir);
+
+            var filePath = Path.Combine(uploadsDir, file.Name);
+            await File.WriteAllTextAsync(filePath, content);
+
+            // Import the file
+            var (added, skipped) = await ImportService.ImportFastaFileAsync(filePath);
+
+            // Refresh stats
+            await RefreshStats();
+
+            // Show success message
+            uploadMessage = $"✅ Success! Imported {added} proteins, skipped {skipped} duplicates";
+            uploadAlertClass = "alert-success";
+        }
+        catch (Exception ex)
+        {
+            uploadMessage = $"❌ Error: {ex.Message}";
+            uploadAlertClass = "alert-danger";
+        }
+        finally
+        {
+            isUploading = false;
+        }
+    }
+
+
+    private async Task SearchProteins()
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(searchQuery))
+            {
+                searchResults.Clear();
+                hasSearched = false;
+                return;
+            }
+
+            searchResults = await ImportService.SearchProteinsAsync(searchQuery);
+            hasSearched = true;
+        }
+        catch (Exception ex)
+        {
+            uploadMessage = $"Search error: {ex.Message}";
+            uploadAlertClass = "alert-danger";
+        }
+    }
+
+    private void ViewDetails(ProteinSequence protein)
+    {
+        selectedProtein = protein;
+    }
+}
