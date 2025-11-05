@@ -1,7 +1,7 @@
 @import url('open-iconic/font/css/open-iconic-bootstrap.min.css');
 
 html, body {
-    font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Roboto', 'Helvetica Neue', Arial, sans-serif;
 }
 
 h1:focus {
@@ -9,17 +9,26 @@ h1:focus {
 }
 
 a, .btn-link {
-    color: #0071c1;
+    color: #0066B2;  /* Beckman Primary Blue */
+}
+
+a:hover, .btn-link:hover {
+    color: #004B87;  /* Beckman Secondary Blue */
 }
 
 .btn-primary {
     color: #fff;
-    background-color: #1b6ec2;
-    border-color: #1861ac;
+    background-color: #0066B2;  /* Beckman Primary Blue */
+    border-color: #004B87;  /* Beckman Secondary Blue */
+}
+
+.btn-primary:hover {
+    background-color: #004B87;  /* Beckman Secondary Blue */
+    border-color: #003A6B;
 }
 
 .btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
-  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem #258cfb;
+  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem rgba(0, 102, 178, 0.5);
 }
 
 .content {

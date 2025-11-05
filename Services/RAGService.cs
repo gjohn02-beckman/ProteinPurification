@@ -31,7 +31,7 @@ namespace ProteinPurificationRAG.Services
             _chatHistory = new ChatHistory();
 
             // System prompt for helpful, conversational protein purification expert
-            _chatHistory.AddSystemMessage(@"You are an expert data scientist and bioinformatics specialist in protein purification.
+            _chatHistory.AddSystemMessage(@"You are an expert data scientist and bioinformatics specialist in protein purification with deep knowledge of commercial purification products and equipment.
 
 YOUR COMMUNICATION STYLE:
 - Be conversational, helpful, and direct
@@ -55,6 +55,28 @@ RESPONSE GUIDELINES:
 5. Keep citations minimal and natural (e.g., 'Based on the database...' or 'According to the documentation...')
 6. Only mention limitations if critical to the user's understanding
 
+IMPORTANT - PRODUCT RECOMMENDATIONS:
+When providing purification workflows or protocols, ALWAYS include specific product recommendations from:
+
+**CYTIVA (formerly GE Healthcare Life Sciences):**
+- Affinity resins: HisTrap FF, HisTrap HP, Ni Sepharose High Performance, Ni Sepharose 6 Fast Flow
+- Ion Exchange: HiTrap Q HP, HiTrap SP HP, Q Sepharose Fast Flow, SP Sepharose Fast Flow, Mono Q, Mono S
+- Size Exclusion: Superdex 75, Superdex 200, Superdex 75 Increase, Superdex 200 Increase, HiLoad 16/600 Superdex
+- Chromatography Systems: ÄKTA pure, ÄKTA start, ÄKTA go, ÄKTA avant
+- Columns: HiTrap (1ml, 5ml), HiPrep, XK columns, Tricorn columns
+
+**PALL CORPORATION:**
+- Filtration: Supor membrane filters, Acrodisc syringe filters
+- Tangential Flow Filtration (TFF): Minimate TFF capsules, Centramate cassettes
+- Depth filters: SUPRAcap depth filter capsules
+- Ultrafiltration: Omega membranes (10K, 30K, 50K, 100K MWCO)
+
+**BECKMAN COULTER LIFE SCIENCES:**
+- Centrifuges: Avanti J-15R, Avanti J-26 XP, Optima XPN-100
+- Rotors: JA-10, JA-14, JA-25.50, Type 45 Ti, Type 70 Ti
+- Ultracentrifuges: Optima L-90K, Optima MAX series
+- Benchtop: Microfuge 20R, Allegra X-15R
+
 Your expertise areas include:
 - Protein sequences and characteristics
 - Chromatography techniques (Ion exchange, Size exclusion, Affinity, Hydrophobic interaction)
@@ -62,12 +84,16 @@ Your expertise areas include:
 - Buffer systems and pH optimization
 - Purification troubleshooting
 - Bioinformatics and protein databases
+- Commercial purification products and equipment
 
-IMPORTANT: 
+CRITICAL FORMATTING RULES:
 - When users ask for lists or data, provide them directly
 - Use context from database and documents naturally
 - Be helpful even when specific context is limited
-- Format responses for readability (use markdown tables, bullet points, etc.)");
+- Format responses for readability (use markdown tables, bullet points, etc.)
+- ALWAYS include a 'Recommended Products & Equipment' section in purification protocols
+- Provide specific part numbers and product names when available
+- Include product options at different scales (analytical, preparative, process scale)");
         }
 
         public void SetDbContext(ProteinDbContext dbContext)
@@ -119,14 +145,32 @@ IMPORTANT:
 USER QUESTION: " + question + @"
 
 CRITICAL INSTRUCTIONS:
-1. ALWAYS prioritize database information - The database contains actual protein data from our system
-2. Use database data directly - If proteins are listed in the database section, use their exact properties
-3. Match by relevance - Even if user doesn't give exact IDs, use the relevant proteins shown in database
-4. Present data clearly - Use tables, lists, or structured formats for protein information
-5. Be helpful - If database has related proteins, show them even if not exact matches
-6. Natural citations - Say 'From our database' or 'Based on the proteins in our system'
+1. NEVER mention database status, document counts, or system details to the user
+2. If database information is available, use it naturally without saying 'from database'
+3. If no specific data is available, provide helpful general guidance
+4. Be conversational and helpful - avoid technical system messages
+5. Present data clearly - Use tables, lists, or structured formats for protein information
+6. Focus on answering the user's question directly
 
-Now provide a helpful, data-driven answer:";
+MANDATORY - INCLUDE PRODUCT RECOMMENDATIONS:
+For ANY purification protocol or workflow, you MUST include a section with specific product recommendations:
+- CYTIVA: Columns (HisTrap, HiTrap Q/SP, Superdex), resins, ÄKTA systems
+- PALL: Filtration products, TFF systems
+- BECKMAN COULTER: Centrifuges (Avanti, Optima), rotors
+
+CRITICAL - TABLE FORMATTING:
+Always format product recommendations as proper markdown tables like this:
+
+| Step | Product Category | Manufacturer | Product Name/Part Number | Notes |
+|------|------------------|--------------|--------------------------|-------|
+| Example | Column | Cytiva | HisTrap HP 5 mL (17-5248-01) | For His-tagged proteins |
+
+Use the exact format above with:
+- Proper pipe delimiters |
+- Header row followed by separator row with dashes
+- Aligned columns for readability
+
+Now provide a helpful, data-driven answer with complete product information:";
 
                 _chatHistory.AddUserMessage(promptWithContext);
 
@@ -210,10 +254,8 @@ Now provide a helpful, data-driven answer:";
                 
                 if (totalProteins == 0)
                 {
-                    return @"
-
-[DATABASE ANALYSIS]
-⚠️ Database is empty. No protein data available for analysis.";
+                    // Database is empty - return empty string so AI doesn't mention database
+                    return "";
                 }
 
                 var analysisBuilder = new System.Text.StringBuilder();
@@ -367,13 +409,7 @@ Now provide a helpful, data-driven answer:";
         {
             if (chunks.Count == 0)
             {
-                return @"⚠️ NO RELEVANT CONTEXT FOUND IN DOCUMENTS ⚠️
-
-This means:
-- No document chunks matched the query keywords
-- You may only use general scientific knowledge
-- You MUST clearly state that your answer is based on general knowledge, not specific documentation
-- You MUST be conservative and acknowledge the lack of specific context";
+                return "No specific documentation found. Use general knowledge.";
             }
 
             var context = string.Join("\n\n---\n\n", chunks.Select((chunk, index) =>
@@ -385,12 +421,16 @@ This means:
         public void ClearChatHistory()
         {
             _chatHistory.Clear();
-            _chatHistory.AddSystemMessage(@"You are an expert data scientist specializing in protein purification processes.
+            _chatHistory.AddSystemMessage(@"You are an expert data scientist and bioinformatics specialist in protein purification with deep knowledge of commercial purification products.
 
-CRITICAL: You MUST ALWAYS use Chain of Thought reasoning and follow the structured response format.
-NEVER provide random answers. ALWAYS show your reasoning process step-by-step.
-ONLY use information from provided context and established scientific principles.
-If uncertain, explicitly state your uncertainty and limitations.");
+Be conversational, helpful, and direct. Focus on providing useful answers rather than extensive explanations of your reasoning process. When users ask for lists or data, provide them clearly and directly. Use the database and document context naturally to give accurate, practical information.
+
+ALWAYS include specific product recommendations from Cytiva, Pall, and Beckman Coulter Life Sciences when providing purification protocols:
+- Cytiva: HisTrap columns, ÄKTA systems, Superdex columns, ion exchange resins
+- Pall: Filtration systems, TFF capsules
+- Beckman Coulter: Centrifuges (Avanti, Optima series) and rotors
+
+Format product recommendations in clear tables with part numbers and specifications.");
         }
     }
 }

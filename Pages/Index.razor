@@ -10,24 +10,11 @@
 
 <div class="chat-container">
     <div class="chat-header">
-        <h1><i class="bi bi-person-fill-gear"></i> Protein Purification Expert</h1>
-        <p class="subtitle">RAG-powered AI Assistant for Protein Purification Questions</p>
+        <h1><i class="bi bi-diagram-3-fill"></i> Protein Purification Expert</h1>
         @if (!isInitialized)
         {
             <div class="alert alert-warning">
-                <strong>⚠️ Initializing...</strong> Loading PDF documents from PDFDocuments folder...
-            </div>
-        }
-        else if (documentCount == 0)
-        {
-            <div class="alert alert-info">
-                <strong>ℹ️ No PDFs found.</strong> Please add your protein purification PDFs to the PDFDocuments folder.
-            </div>
-        }
-        else
-        {
-            <div class="alert alert-success">
-                <strong>✅ Ready!</strong> Loaded @documentCount PDF document(s) with @chunkCount chunks. Database: @(databaseReady ? "✅ Connected" : "❌ Not connected")
+                <strong>⚠️ Initializing...</strong> Loading system resources...
             </div>
         }
     </div>
@@ -43,7 +30,7 @@
                     }
                     else
                     {
-                        <i class="bi bi-robot"></i>
+                        <i class="bi bi-cpu-fill"></i>
                     }
                 </div>
                 <div class="message-content">
@@ -58,7 +45,7 @@
         {
             <div class="message assistant-message">
                 <div class="message-avatar">
-                    <i class="bi bi-robot"></i>
+                    <i class="bi bi-cpu-fill"></i>
                 </div>
                 <div class="message-content">
                     <div class="message-role">AI Expert</div>
@@ -90,10 +77,16 @@
             </button>
         </div>
         <div class="example-questions">
-            <small>Example questions:</small>
-            <button class="example-btn" @onclick='() => SetQuestion("What are the main types of chromatography used in protein purification?")'>Chromatography types</button>
-            <button class="example-btn" @onclick='() => SetQuestion("How do I troubleshoot low protein yield?")'>Troubleshooting yield</button>
-            <button class="example-btn" @onclick='() => SetQuestion("Find protein sp|Q6GZX4|001R_FRG3G and recommend purification strategy")'>Database lookup</button>
+            <small><i class="bi bi-lightbulb-fill"></i> Example questions:</small>
+            <button class="example-btn" @onclick='() => SetQuestion("What are the main types of chromatography used in protein purification?")'>
+                <i class="bi bi-funnel-fill"></i> Chromatography types
+            </button>
+            <button class="example-btn" @onclick='() => SetQuestion("How do I troubleshoot low protein yield?")'>
+                <i class="bi bi-tools"></i> Troubleshooting yield
+            </button>
+            <button class="example-btn" @onclick='() => SetQuestion("Find protein sp|Q6GZX4|001R_FRG3G and recommend purification strategy")'>
+                <i class="bi bi-database-fill"></i> Database lookup
+            </button>
         </div>
     </div>
 </div>
@@ -157,7 +150,6 @@
             isInitialized = true;
 
             // Add welcome message
-            var dbInfo = databaseReady ? "and I have access to your protein database" : "but database connection failed";
             chatMessages.Add(new ChatMessage
             {
                 Role = "assistant",
@@ -172,9 +164,7 @@ I'm here to help you with:
 - **Scale-up strategies**
 - **Database protein lookups** - Mention a protein ID (e.g., sp|Q6GZX4|001R_FRG3G)
 
-" + (documentCount > 0 
-    ? $"✅ I've analyzed **{documentCount} document(s)** from your PDFDocuments folder with **{chunkCount} indexed sections** {dbInfo}. Ask me anything!"
-    : "⚠️ No documents loaded yet. Add PDFs to the PDFDocuments folder for context-aware answers, or ask me general questions about protein purification!"),
+How can I assist you with protein purification today?",
                 Timestamp = DateTime.Now
             });
         }
@@ -254,18 +244,139 @@ I'm here to help you with:
 
     private string FormatMessage(string content)
     {
-        // Simple markdown-like formatting
-        content = System.Web.HttpUtility.HtmlEncode(content);
+        if (string.IsNullOrEmpty(content))
+            return string.Empty;
+
+        // First, detect and convert markdown tables to HTML
+        content = ConvertMarkdownTablesToHtml(content);
         
-        // Bold text
-        content = System.Text.RegularExpressions.Regex.Replace(
-            content, 
-            @"\*\*(.+?)\*\*", 
-            "<strong>$1</strong>");
+        // HTML encode the remaining content (but preserve our HTML tables)
+        var parts = content.Split(new[] { "<table", "</table>" }, StringSplitOptions.None);
+        for (int i = 0; i < parts.Length; i++)
+        {
+            if (i % 2 == 0) // Not inside a table
+            {
+                parts[i] = System.Web.HttpUtility.HtmlEncode(parts[i]);
+                
+                // Bold text
+                parts[i] = System.Text.RegularExpressions.Regex.Replace(
+                    parts[i], 
+                    @"\*\*(.+?)\*\*", 
+                    "<strong>$1</strong>");
+                
+                // Italic text
+                parts[i] = System.Text.RegularExpressions.Regex.Replace(
+                    parts[i], 
+                    @"\*(.+?)\*", 
+                    "<em>$1</em>");
+                
+                // Code blocks
+                parts[i] = System.Text.RegularExpressions.Regex.Replace(
+                    parts[i], 
+                    @"`(.+?)`", 
+                    "<code>$1</code>");
+                
+                // Line breaks
+                parts[i] = parts[i].Replace("\n", "<br/>");
+            }
+        }
         
-        // Line breaks
-        content = content.Replace("\n", "<br/>");
+        // Reconstruct with tables
+        content = string.Join("", parts.Select((p, i) => 
+            i % 2 == 0 ? p : "<table" + p + "</table>"));
         
         return content;
+    }
+
+    private string ConvertMarkdownTablesToHtml(string content)
+    {
+        var lines = content.Split('\n');
+        var result = new System.Text.StringBuilder();
+        var inTable = false;
+        
+        for (int i = 0; i < lines.Length; i++)
+        {
+            var line = lines[i].Trim();
+            
+            // Check if this is a table row (starts and ends with |)
+            if (line.StartsWith("|") && line.EndsWith("|"))
+            {
+                // Check if next line is separator (|---|---|)
+                bool isSeparatorNext = i + 1 < lines.Length && 
+                    lines[i + 1].Trim().StartsWith("|") && 
+                    lines[i + 1].Contains("---");
+                
+                if (!inTable && isSeparatorNext)
+                {
+                    // Start of table - this is header row
+                    result.AppendLine("<table class='chat-table'>");
+                    result.AppendLine("<thead>");
+                    result.AppendLine("<tr>");
+                    
+                    var cells = line.Split('|')
+                        .Skip(1)
+                        .Take(line.Split('|').Length - 2)
+                        .Select(c => c.Trim());
+                    
+                    foreach (var cell in cells)
+                    {
+                        result.AppendLine($"<th>{System.Web.HttpUtility.HtmlEncode(cell)}</th>");
+                    }
+                    
+                    result.AppendLine("</tr>");
+                    result.AppendLine("</thead>");
+                    result.AppendLine("<tbody>");
+                    inTable = true;
+                }
+                else if (inTable && line.Contains("---"))
+                {
+                    // This is the separator line, skip it
+                    continue;
+                }
+                else if (inTable)
+                {
+                    // Regular table row
+                    result.AppendLine("<tr>");
+                    
+                    var cells = line.Split('|')
+                        .Skip(1)
+                        .Take(line.Split('|').Length - 2)
+                        .Select(c => c.Trim());
+                    
+                    foreach (var cell in cells)
+                    {
+                        result.AppendLine($"<td>{System.Web.HttpUtility.HtmlEncode(cell)}</td>");
+                    }
+                    
+                    result.AppendLine("</tr>");
+                }
+                else
+                {
+                    // Not a valid table, just append the line
+                    result.AppendLine(line);
+                }
+            }
+            else
+            {
+                // Not a table row
+                if (inTable)
+                {
+                    // Close the table
+                    result.AppendLine("</tbody>");
+                    result.AppendLine("</table>");
+                    inTable = false;
+                }
+                result.AppendLine(line);
+            }
+        }
+        
+        // Close table if still open
+        if (inTable)
+        {
+            result.AppendLine("</tbody>");
+            result.AppendLine("</table>");
+        }
+        
+        return result.ToString();
     }
 }

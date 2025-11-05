@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 50" width="200" height="50">
+  <!-- Beckman Coulter Life Sciences Logo Representation -->
+  <defs>
+    <linearGradient id="blueGradient" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#0066B2;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#004B87;stop-opacity:1" />
+    </linearGradient>
+  </defs>
+  
+  <!-- Logo Symbol/Icon -->
+  <circle cx="20" cy="25" r="15" fill="url(#blueGradient)"/>
+  <circle cx="20" cy="25" r="10" fill="none" stroke="#FF6900" stroke-width="2"/>
+  <circle cx="20" cy="25" r="5" fill="#FF6900"/>
+  
+  <!-- Company Name -->
+  <text x="45" y="20" font-family="Arial, sans-serif" font-size="12" font-weight="bold" fill="#0066B2">BECKMAN COULTER</text>
+  <text x="45" y="35" font-family="Arial, sans-serif" font-size="10" font-weight="normal" fill="#53565A">LIFE SCIENCES</text>
+</svg>
